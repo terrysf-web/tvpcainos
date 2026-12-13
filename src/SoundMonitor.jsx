@@ -75,23 +75,48 @@ export default function SoundMonitor() {
     setErr("");
     stop(); // 기존 세션 정리 후 재시작
     try {
-      const constraints = {
+      const mkConstraints = (id) => ({
         audio: {
-          deviceId: deviceId ? { exact: deviceId } : undefined,
+          deviceId: id ? { exact: id } : undefined,
           echoCancellation: false,
           noiseSuppression: false,
           autoGainControl: false,
           channelCount: 2,
         },
         video: false,
-      };
-      const stream = await navigator.mediaDevices.getUserMedia(constraints);
+      });
+
+      // 1) 권한 획득 (지정 장치가 있으면 그걸로, 없으면 기본)
+      let stream = await navigator.mediaDevices.getUserMedia(mkConstraints(deviceId));
+
+      // 2) 권한이 생겼으니 라벨 포함 장치 목록 확보
+      const list = await navigator.mediaDevices.enumerateDevices();
+      const ins  = list.filter((d) => d.kind === "audioinput");
+      const outs = list.filter((d) => d.kind === "audiooutput");
+      setInputs(ins);
+      setOutputs(outs);
+      setOutId((prev) => prev || outs[0]?.deviceId || "");
+
+      // 3) 실제로 잡힌 장치 확인 → 지정 안 했으면 Web Presenter로 교체
+      //    (목록이 비어 처음엔 기본 마이크가 잡혀 "내 소리"가 들리는 문제 방지)
+      let activeId = stream.getAudioTracks()[0]?.getSettings?.().deviceId || "";
+      const targetId = deviceId || preferInput(ins);
+      if (targetId && targetId !== activeId) {
+        stream.getTracks().forEach((t) => t.stop());
+        stream = await navigator.mediaDevices.getUserMedia(mkConstraints(targetId));
+        activeId = stream.getAudioTracks()[0]?.getSettings?.().deviceId || targetId;
+      }
       streamRef.current = stream;
+      setInId(activeId || targetId || "");
 
-      // 권한이 생겼으니 라벨 포함해 장치 목록 갱신
-      await refreshDevices();
+      // 잡힌 입력이 Web Presenter류가 아니면 경고 (내 마이크일 수 있음)
+      const kw = ["web presenter", "webpresenter", "blackmagic", "decklink"];
+      const activeLabel = (ins.find((d) => d.deviceId === activeId)?.label || "").toLowerCase();
+      if (!kw.some((k) => activeLabel.includes(k))) {
+        setErr("⚠️ 지금 잡힌 입력이 Web Presenter가 아닐 수 있어요. '내 소리'가 들리면 입력 장치를 Web Presenter로 바꾸세요.");
+      }
 
-      // 재생 (헤드폰) — audio 엘리먼트 사용: 출력 장치 선택(setSinkId) 지원
+      // 4) 재생 (헤드폰) — audio 엘리먼트 사용: 출력 장치 선택(setSinkId) 지원
       const el = audioRef.current;
       el.srcObject = stream;
       el.volume = vol;
@@ -134,7 +159,7 @@ export default function SoundMonitor() {
           : `오디오를 시작할 수 없습니다: ${e?.message || e}`;
       setErr(msg);
     }
-  }, [stop, refreshDevices, vol, outId, canPickOutput]);
+  }, [stop, vol, outId, canPickOutput]);
 
   // 볼륨 반영
   useEffect(() => {
