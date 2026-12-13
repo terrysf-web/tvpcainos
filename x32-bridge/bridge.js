@@ -33,6 +33,10 @@ const MICS = [
   { id: 'pastor', ch: 29, label: '목사님' },
 ];
 const MIC_LEVEL_THRESH = 0.06; // 이 값보다 크면 "소리 있음"으로 판단 (미터 0~1). 필요시 튜닝
+
+// 스트리밍 버스 — Blackmagic Web Presenter로 나가는 믹스 버스 번호 (1~16).
+// 현장 라우팅에 맞게 이 숫자만 바꾸면 됨. 앱은 "stream"으로만 명령하고 여기서 버스로 매핑.
+const STREAM_BUS_NUM = 7;
 // ──────────────────────────────────────────────────────
 
 let serviceAccount;
@@ -51,6 +55,9 @@ const db = admin.firestore();
 //   fader: 0.0~1.0  (X32 linear fader position)
 //   on:    1=소리나옴  0=뮤트
 const state = {};
+
+// 버스 마스터 상태 저장소 — busState['07'] = { fader: 0.75, on: 1 }
+const busState = {};
 
 // ── UDP 소켓 ──────────────────────────────────────────
 const sock = dgram.createSocket('udp4');
@@ -79,6 +86,18 @@ sock.on('message', buf => {
         }
       }
     }
+    return;
+  }
+
+  // /bus/07/mix/fader  →  버스 마스터 fader (스트리밍 버스 모니터링용)
+  // /bus/07/mix/on     →  버스 on/off
+  const bm = msg.address.match(/^\/bus\/(\d{2})\/mix\/(fader|on)$/);
+  if (bm) {
+    const bus   = bm[1];
+    const param = bm[2];
+    const bval  = msg.args?.[0]?.value ?? 0;
+    if (!busState[bus]) busState[bus] = { fader: 0, on: 1 };
+    busState[bus][param] = typeof bval === 'number' ? bval : Number(bval);
     return;
   }
 
@@ -121,6 +140,10 @@ function pollX32() {
     const c = String(m.ch).padStart(2, '0');
     sendOsc(`/ch/${c}/mix/on`);
   }
+  // 스트리밍 버스 마스터 fader/on 폴링
+  const sb = String(STREAM_BUS_NUM).padStart(2, '0');
+  sendOsc(`/bus/${sb}/mix/fader`);
+  sendOsc(`/bus/${sb}/mix/on`);
 }
 
 // 미터(레벨) 요청 — /meters/1 블롭을 받아 무음 감지에 사용
@@ -156,11 +179,21 @@ async function pushToFirestore() {
     return { id: m.id, ch: m.ch, label: m.label, muted, silentSec };
   });
 
+  // 스트리밍 버스 마스터 상태
+  const sb    = String(STREAM_BUS_NUM).padStart(2, '0');
+  const sbSt  = busState[sb] || {};
+  const stream = {
+    bus:   STREAM_BUS_NUM,
+    fader: sbSt.fader ?? 0,
+    muted: (sbSt.on ?? 1) === 0,
+  };
+
   try {
     await db.collection('x32').doc('status').set({
       connected: true,
       groups,
       mics,
+      stream,
       updatedAt: admin.firestore.FieldValue.serverTimestamp(),
     });
     if (!lastWriteOk) {
@@ -188,6 +221,24 @@ function setMute(channel, muted) {
   const c = String(channel).padStart(2, '0');
   sendOsc(`/ch/${c}/mix/on`, [{ type: 'i', value: muted ? 0 : 1 }]);
   console.log(`${muted ? '🔇' : '🔊'} CH${c} ${muted ? 'MUTE' : 'UNMUTE'}`);
+}
+
+// 버스 마스터 제어 (스트리밍 버스)
+function setBusFader(busNum, value) {
+  const c = String(busNum).padStart(2, '0');
+  const v = Math.max(0, Math.min(1, value));
+  sendOsc(`/bus/${c}/mix/fader`, [{ type: 'f', value: v }]);
+  if (!busState[c]) busState[c] = { fader: 0, on: 1 };
+  busState[c].fader = v; // 즉시 로컬 반영(폴링 지연 완화)
+  console.log(`🔊 BUS${c} fader → ${v.toFixed(3)}`);
+}
+
+function setBusMute(busNum, muted) {
+  const c = String(busNum).padStart(2, '0');
+  sendOsc(`/bus/${c}/mix/on`, [{ type: 'i', value: muted ? 0 : 1 }]);
+  if (!busState[c]) busState[c] = { fader: 0, on: 1 };
+  busState[c].on = muted ? 0 : 1;
+  console.log(`${muted ? '🔇' : '🔊'} BUS${c} ${muted ? 'MUTE' : 'UNMUTE'}`);
 }
 
 // fade_out: duration초 동안 현재 fader→0 으로 서서히 낮춤 (100ms 간격)
@@ -235,6 +286,27 @@ function listenAutomation() {
   });
 }
 
+// ── 스트리밍 버스 실시간 명령 구독 ─────────────────────
+// 앱이 liveStatus/x32cmd 에 { target:"stream", type:"fader"|"mute", value, muted, ts } 를 쓰면 적용.
+// x32/* 는 앱이 못 쓰게 막혀 있어 liveStatus 로 받음(리더/FOH 쓰기 허용).
+let lastCmdTs = null;
+function listenStreamCmd() {
+  db.collection('liveStatus').doc('x32cmd').onSnapshot(snap => {
+    if (!snap.exists) return;
+    const d = snap.data();
+    if (!d || d.target !== 'stream') return;
+    if (d.ts != null && d.ts === lastCmdTs) return; // 같은 명령 중복 적용 방지
+    lastCmdTs = d.ts;
+    if (d.type === 'fader' && typeof d.value === 'number') {
+      setBusFader(STREAM_BUS_NUM, d.value);
+    } else if (d.type === 'mute') {
+      setBusMute(STREAM_BUS_NUM, !!d.muted);
+    }
+  }, err => {
+    console.error('x32cmd 구독 오류:', err.message);
+  });
+}
+
 // ── 시작 ─────────────────────────────────────────────
 sock.bind(MY_PORT, () => {
   console.log(`🎛  X32 Bridge 시작`);
@@ -249,6 +321,8 @@ sock.bind(MY_PORT, () => {
   setInterval(renewMeterSub,    8000);   // 8초마다 미터 구독 갱신 (백업)
   setInterval(pushToFirestore,  1000);   // 1초마다 Firestore 갱신
   listenAutomation();                    // Automation 명령 구독
+  listenStreamCmd();                     // 스트리밍 버스 실시간 명령 구독
+  console.log(`   스트리밍 버스: BUS ${String(STREAM_BUS_NUM).padStart(2,'0')}`);
 });
 
 // ── 종료 처리 ─────────────────────────────────────────

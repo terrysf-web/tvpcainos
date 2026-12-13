@@ -2,6 +2,7 @@ import { useState, useEffect, useRef, useCallback, useMemo } from "react";
 import { C, keyColor } from "./theme.js";
 import { Icon, Input } from "./ui.jsx";
 import SoundMonitor from "./SoundMonitor.jsx";
+import StreamBusControl from "./StreamBusControl.jsx";
 
 const localDateStr = (d = new Date()) =>
   `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`;
@@ -750,6 +751,7 @@ function LiveScreen({ user, services, songs, nav, anyLiveActive }) {
 
                 {/* 송출 전 사운드 체크 */}
                 <SoundMonitor />
+                <StreamBusControl user={user} />
 
                 {/* YouTube 라이브 */}
                 <div>
@@ -1238,6 +1240,7 @@ function LiveScreen({ user, services, songs, nav, anyLiveActive }) {
 
           {/* 송출 전 사운드 체크 */}
           <SoundMonitor />
+          <StreamBusControl user={user} />
 
           {/* YouTube 라이브 */}
           <div>
