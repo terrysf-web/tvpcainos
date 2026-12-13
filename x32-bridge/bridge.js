@@ -34,9 +34,11 @@ const MICS = [
 ];
 const MIC_LEVEL_THRESH = 0.06; // 이 값보다 크면 "소리 있음"으로 판단 (미터 0~1). 필요시 튜닝
 
-// 스트리밍 버스 — Blackmagic Web Presenter로 나가는 믹스 버스 번호 (1~16).
-// 현장 라우팅에 맞게 이 숫자만 바꾸면 됨. 앱은 "stream"으로만 명령하고 여기서 버스로 매핑.
-const STREAM_BUS_NUM = 7;
+// 스트리밍 버스 — Blackmagic Web Presenter로 나가는 믹스 버스 (1~16).
+// 스테레오 페어면 두 번호 모두 적음 (예: [15, 16]). 모노면 [n] 하나만.
+// 현장 라우팅에 맞게 이 배열만 바꾸면 됨. 앱은 "stream"으로만 명령하고 여기서 버스로 매핑.
+const STREAM_BUS_NUMS = [15, 16];
+const STREAM_BUS_LABEL = STREAM_BUS_NUMS.map(n => String(n).padStart(2, '0')).join('/');
 // ──────────────────────────────────────────────────────
 
 let serviceAccount;
@@ -140,10 +142,12 @@ function pollX32() {
     const c = String(m.ch).padStart(2, '0');
     sendOsc(`/ch/${c}/mix/on`);
   }
-  // 스트리밍 버스 마스터 fader/on 폴링
-  const sb = String(STREAM_BUS_NUM).padStart(2, '0');
-  sendOsc(`/bus/${sb}/mix/fader`);
-  sendOsc(`/bus/${sb}/mix/on`);
+  // 스트리밍 버스 마스터 fader/on 폴링 (스테레오 페어면 둘 다)
+  for (const n of STREAM_BUS_NUMS) {
+    const sb = String(n).padStart(2, '0');
+    sendOsc(`/bus/${sb}/mix/fader`);
+    sendOsc(`/bus/${sb}/mix/on`);
+  }
 }
 
 // 미터(레벨) 요청 — /meters/1 블롭을 받아 무음 감지에 사용
@@ -179,11 +183,11 @@ async function pushToFirestore() {
     return { id: m.id, ch: m.ch, label: m.label, muted, silentSec };
   });
 
-  // 스트리밍 버스 마스터 상태
-  const sb    = String(STREAM_BUS_NUM).padStart(2, '0');
+  // 스트리밍 버스 마스터 상태 (페어면 첫 번째 버스 기준으로 표시)
+  const sb    = String(STREAM_BUS_NUMS[0]).padStart(2, '0');
   const sbSt  = busState[sb] || {};
   const stream = {
-    bus:   STREAM_BUS_NUM,
+    bus:   STREAM_BUS_LABEL,
     fader: sbSt.fader ?? 0,
     muted: (sbSt.on ?? 1) === 0,
   };
@@ -223,22 +227,26 @@ function setMute(channel, muted) {
   console.log(`${muted ? '🔇' : '🔊'} CH${c} ${muted ? 'MUTE' : 'UNMUTE'}`);
 }
 
-// 버스 마스터 제어 (스트리밍 버스)
-function setBusFader(busNum, value) {
-  const c = String(busNum).padStart(2, '0');
+// 버스 마스터 제어 (스트리밍 버스) — 페어면 모든 버스에 동일 적용
+function setStreamFader(value) {
   const v = Math.max(0, Math.min(1, value));
-  sendOsc(`/bus/${c}/mix/fader`, [{ type: 'f', value: v }]);
-  if (!busState[c]) busState[c] = { fader: 0, on: 1 };
-  busState[c].fader = v; // 즉시 로컬 반영(폴링 지연 완화)
-  console.log(`🔊 BUS${c} fader → ${v.toFixed(3)}`);
+  for (const n of STREAM_BUS_NUMS) {
+    const c = String(n).padStart(2, '0');
+    sendOsc(`/bus/${c}/mix/fader`, [{ type: 'f', value: v }]);
+    if (!busState[c]) busState[c] = { fader: 0, on: 1 };
+    busState[c].fader = v; // 즉시 로컬 반영(폴링 지연 완화)
+  }
+  console.log(`🔊 BUS ${STREAM_BUS_LABEL} fader → ${v.toFixed(3)}`);
 }
 
-function setBusMute(busNum, muted) {
-  const c = String(busNum).padStart(2, '0');
-  sendOsc(`/bus/${c}/mix/on`, [{ type: 'i', value: muted ? 0 : 1 }]);
-  if (!busState[c]) busState[c] = { fader: 0, on: 1 };
-  busState[c].on = muted ? 0 : 1;
-  console.log(`${muted ? '🔇' : '🔊'} BUS${c} ${muted ? 'MUTE' : 'UNMUTE'}`);
+function setStreamMute(muted) {
+  for (const n of STREAM_BUS_NUMS) {
+    const c = String(n).padStart(2, '0');
+    sendOsc(`/bus/${c}/mix/on`, [{ type: 'i', value: muted ? 0 : 1 }]);
+    if (!busState[c]) busState[c] = { fader: 0, on: 1 };
+    busState[c].on = muted ? 0 : 1;
+  }
+  console.log(`${muted ? '🔇' : '🔊'} BUS ${STREAM_BUS_LABEL} ${muted ? 'MUTE' : 'UNMUTE'}`);
 }
 
 // fade_out: duration초 동안 현재 fader→0 으로 서서히 낮춤 (100ms 간격)
@@ -298,9 +306,9 @@ function listenStreamCmd() {
     if (d.ts != null && d.ts === lastCmdTs) return; // 같은 명령 중복 적용 방지
     lastCmdTs = d.ts;
     if (d.type === 'fader' && typeof d.value === 'number') {
-      setBusFader(STREAM_BUS_NUM, d.value);
+      setStreamFader(d.value);
     } else if (d.type === 'mute') {
-      setBusMute(STREAM_BUS_NUM, !!d.muted);
+      setStreamMute(!!d.muted);
     }
   }, err => {
     console.error('x32cmd 구독 오류:', err.message);
@@ -322,7 +330,7 @@ sock.bind(MY_PORT, () => {
   setInterval(pushToFirestore,  1000);   // 1초마다 Firestore 갱신
   listenAutomation();                    // Automation 명령 구독
   listenStreamCmd();                     // 스트리밍 버스 실시간 명령 구독
-  console.log(`   스트리밍 버스: BUS ${String(STREAM_BUS_NUM).padStart(2,'0')}`);
+  console.log(`   스트리밍 버스: BUS ${STREAM_BUS_LABEL}`);
 });
 
 // ── 종료 처리 ─────────────────────────────────────────
