@@ -8578,8 +8578,8 @@ function BottomNav({ view, nav, unread, user, anyLiveActive }) {
     { id: isFohUser ? "foh" : "services",    icon:"calendar",   label:"예배"   },
     // 성찬주일팀: 악보 라이브러리를 쓰지 않으므로 탭 숨김(혼동 방지)
     ...(CUSTOM_BRAND ? [] : [{ id:"library", icon:"music", label:"악보" }]),
-    // LIVE 탭 — 어드민은 항상, 방송팀/리더는 라이브 ON일 때만 표시 (LIVE 화면 = 사운드 모니터·스트리밍 버스 조절)
-    ...(user?.role === "admin" || (isBroadcast(user?.role) && anyLiveActive)
+    // LIVE 탭 — 어드민·방송팀 롤만. 어드민은 항상, 방송팀은 라이브 ON일 때만 표시 (LIVE 화면 = 사운드 모니터·스트리밍 버스 조절)
+    ...(user?.role === "admin" || (user?.role === "broadcast" && anyLiveActive)
       ? [{ id:"live", icon:"antenna", label:"LIVE" }] : []),
     { id:"notifications",                     icon:"bell",       label:"알림"   },
     { id:"profile",                           icon:"user",       label:"프로필" },
@@ -10274,7 +10274,7 @@ export default function App() {
             nav={nav}
           />
         )}
-        {view === "live" && (user?.role === "admin" || (isBroadcast(user?.role) && anyLiveActive)) && (
+        {view === "live" && (user?.role === "admin" || (user?.role === "broadcast" && anyLiveActive)) && (
           <Suspense fallback={<div style={{display:"flex",alignItems:"center",justifyContent:"center",height:"100%",background:C.bg}}><div style={{color:C.dim,fontSize:14}}>불러오는 중...</div></div>}>
             <LiveScreen user={user} services={services} songs={songs} nav={nav} anyLiveActive={anyLiveActive} />
           </Suspense>
