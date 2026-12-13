@@ -111,9 +111,13 @@ export default function SoundMonitor() {
 
       // 잡힌 입력이 Web Presenter류가 아니면 경고 (내 마이크일 수 있음)
       const kw = ["web presenter", "webpresenter", "blackmagic", "decklink"];
+      const hasWP = ins.some((d) => kw.some((k) => (d.label || "").toLowerCase().includes(k)));
       const activeLabel = (ins.find((d) => d.deviceId === activeId)?.label || "").toLowerCase();
-      if (!kw.some((k) => activeLabel.includes(k))) {
-        setErr("⚠️ 지금 잡힌 입력이 Web Presenter가 아닐 수 있어요. '내 소리'가 들리면 입력 장치를 Web Presenter로 바꾸세요.");
+      if (!hasWP) {
+        // 이 기기에 Web Presenter가 아예 없음 → 보통 아이패드/폰에서 열었을 때. 송출 PC에서 열어야 함.
+        setErr("⚠️ 이 기기에는 Web Presenter가 없습니다. 지금 들리는 건 이 기기의 마이크(내 소리)예요. 헤드폰 모니터는 Web Presenter가 USB로 연결된 '송출 PC'의 크롬/엣지에서 열어주세요. (버스 조절은 이 기기에서도 가능)");
+      } else if (!kw.some((k) => activeLabel.includes(k))) {
+        setErr("⚠️ 지금 잡힌 입력이 Web Presenter가 아니에요. 아래 '입력' 목록에서 Blackmagic Web Presenter를 선택하세요.");
       }
 
       // 4) 재생 (헤드폰) — audio 엘리먼트 사용: 출력 장치 선택(setSinkId) 지원
