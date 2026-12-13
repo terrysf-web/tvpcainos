@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef, useCallback, useMemo } from "react";
 import { C, keyColor } from "./theme.js";
 import { Icon, Input } from "./ui.jsx";
+import SoundMonitor from "./SoundMonitor.jsx";
 
 const localDateStr = (d = new Date()) =>
   `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`;
@@ -747,6 +748,9 @@ function LiveScreen({ user, services, songs, nav, anyLiveActive }) {
                   </div>
                 </div>
 
+                {/* 송출 전 사운드 체크 */}
+                <SoundMonitor />
+
                 {/* YouTube 라이브 */}
                 <div>
                   <div style={{ fontSize:11, fontWeight:700, color:C.dim, marginBottom:10,
@@ -1231,6 +1235,9 @@ function LiveScreen({ user, services, songs, nav, anyLiveActive }) {
               })}
             </div>
           </div>
+
+          {/* 송출 전 사운드 체크 */}
+          <SoundMonitor />
 
           {/* YouTube 라이브 */}
           <div>
