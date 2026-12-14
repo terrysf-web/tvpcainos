@@ -750,7 +750,7 @@ function LiveScreen({ user, services, songs, nav, anyLiveActive }) {
                 </div>
 
                 {/* 송출 전 사운드 체크 */}
-                <SoundMonitor />
+                <SoundMonitor user={user} />
                 <StreamBusControl user={user} />
 
                 {/* YouTube 라이브 */}
@@ -1239,7 +1239,7 @@ function LiveScreen({ user, services, songs, nav, anyLiveActive }) {
           </div>
 
           {/* 송출 전 사운드 체크 */}
-          <SoundMonitor />
+          <SoundMonitor user={user} />
           <StreamBusControl user={user} />
 
           {/* YouTube 라이브 */}

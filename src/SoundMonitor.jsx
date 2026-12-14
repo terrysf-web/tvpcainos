@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef, useCallback } from "react";
 import { C } from "./theme.js";
+import RemoteMonitor from "./RemoteMonitor.jsx";
 
 /* ══════════════════════════════════════════════════════════════════
    SOUND MONITOR — 송출 전 사운드 체크
@@ -17,7 +18,7 @@ const preferInput = (devices) => {
   return hit?.deviceId || devices[0]?.deviceId || "";
 };
 
-export default function SoundMonitor() {
+export default function SoundMonitor({ user }) {
   const [open, setOpen] = useState(false);          // 카드 펼침
   const [monitoring, setMonitoring] = useState(false);
   const [inputs, setInputs] = useState([]);
@@ -307,6 +308,9 @@ export default function SoundMonitor() {
             💡 이 소리는 <b>송출 PC에 USB로 연결된 입력</b>(Blackmagic Web Presenter 등)에서 들어옵니다.
             헤드폰을 끼고 소리가 정상인지 확인한 뒤 YouTube 라이브를 시작하세요.
           </div>
+
+          {/* 원격 모니터 — 송출 PC가 송출하고, 아이패드 등에서 원격으로 듣기 */}
+          <RemoteMonitor user={user} streamRef={streamRef} monitoring={monitoring} />
         </div>
       )}
     </div>

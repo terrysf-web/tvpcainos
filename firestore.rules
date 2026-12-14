@@ -164,6 +164,12 @@ service cloud.firestore {
       allow write: if false; // Admin SDK만 쓰기 (서버측 우회)
     }
 
+    // WebRTC 원격 모니터 시그널링 — 송출 PC↔아이패드 간 SDP/ICE 임시 교환.
+    // 인증된 팀원 읽기/쓰기(하위 후보 컬렉션 포함). 소리 자체는 P2P로 가며 여긴 신호만.
+    match /webrtcMon/{document=**} {
+      allow read, write: if isAuthed();
+    }
+
     // 예배 녹음 — 읽기/쓰기 인증된 모두 (create), 수정/삭제 리더만
     match /worshipRecordings/{id} {
       allow read: if isAuthed();
