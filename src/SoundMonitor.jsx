@@ -11,11 +11,26 @@ import RemoteMonitor from "./RemoteMonitor.jsx";
    완전히 자체 완결형: 외부 상태 의존 없음.
 ══════════════════════════════════════════════════════════════════ */
 
-// 이름으로 Web Presenter / Blackmagic 류 입력을 우선 자동 선택
+// 캡처(송출 피드) 같은 입력 — 우선 자동 선택
+const CAPTURE_KW = [
+  "web presenter", "webpresenter", "blackmagic", "decklink",
+  "usb advanced audio", "usb audio", "usb capture", "x32", "x-usb", "0d8c",
+];
+// 내장/헤드셋 마이크 같은 입력 — 이게 잡히면 "내 소리" 경고
+const MIC_KW = [
+  "built-in", "built in", "내장", "macbook", "imac", "mac mini micro", "facetime",
+  "iphone", "ipad", "airpods", "wh-1000", "buds", "handsfree", "hands-free",
+  "headset", "마이크", "microphone", "default - ",
+];
+const matchKw = (label, kws) => { const l = (label || "").toLowerCase(); return kws.some((k) => l.includes(k)); };
+
+// 캡처류를 먼저, 없으면 마이크가 아닌 첫 장치, 그것도 없으면 첫 장치
 const preferInput = (devices) => {
-  const kw = ["web presenter", "webpresenter", "blackmagic", "decklink"];
-  const hit = devices.find((d) => kw.some((k) => (d.label || "").toLowerCase().includes(k)));
-  return hit?.deviceId || devices[0]?.deviceId || "";
+  const cap = devices.find((d) => matchKw(d.label, CAPTURE_KW));
+  if (cap) return cap.deviceId;
+  const notMic = devices.find((d) => !matchKw(d.label, MIC_KW));
+  if (notMic) return notMic.deviceId;
+  return devices[0]?.deviceId || "";
 };
 
 export default function SoundMonitor({ user }) {
@@ -110,15 +125,16 @@ export default function SoundMonitor({ user }) {
       streamRef.current = stream;
       setInId(activeId || targetId || "");
 
-      // 잡힌 입력이 Web Presenter류가 아니면 경고 (내 마이크일 수 있음)
-      const kw = ["web presenter", "webpresenter", "blackmagic", "decklink"];
-      const hasWP = ins.some((d) => kw.some((k) => (d.label || "").toLowerCase().includes(k)));
-      const activeLabel = (ins.find((d) => d.deviceId === activeId)?.label || "").toLowerCase();
-      if (!hasWP) {
-        // 이 기기에 Web Presenter가 아예 없음 → 보통 아이패드/폰에서 열었을 때. 송출 PC에서 열어야 함.
-        setErr("⚠️ 이 기기에는 Web Presenter가 없습니다. 지금 들리는 건 이 기기의 마이크(내 소리)예요. 헤드폰 모니터는 Web Presenter가 USB로 연결된 '송출 PC'의 크롬/엣지에서 열어주세요. (버스 조절은 이 기기에서도 가능)");
-      } else if (!kw.some((k) => activeLabel.includes(k))) {
-        setErr("⚠️ 지금 잡힌 입력이 Web Presenter가 아니에요. 아래 '입력' 목록에서 Blackmagic Web Presenter를 선택하세요.");
+      // 잡힌 입력이 "마이크류"일 때만 경고 (내 소리). USB 오디오/캡처 장치는 정상으로 간주.
+      const activeDev = ins.find((d) => d.deviceId === activeId);
+      const activeLabel = activeDev?.label || "";
+      const isMic = matchKw(activeLabel, MIC_KW);
+      const hasCapture = ins.some((d) => matchKw(d.label, CAPTURE_KW));
+      if (isMic && !hasCapture) {
+        // 캡처 장치가 하나도 없음 → 보통 아이패드/폰. 송출 소리를 직접 못 들음.
+        setErr("⚠️ 이 기기에는 송출 오디오 입력이 없어요. 지금 들리는 건 이 기기 마이크(내 소리)예요. 아래 '원격 듣기'로 송출 기기의 소리를 받거나, 송출 오디오가 USB로 들어오는 기기에서 열어주세요.");
+      } else if (isMic && hasCapture) {
+        setErr("⚠️ 지금 마이크가 잡혔어요. 아래 '입력' 목록에서 송출 오디오 장치(USB/Web Presenter)를 고르세요.");
       }
 
       // 4) 재생 (헤드폰) — audio 엘리먼트 사용: 출력 장치 선택(setSinkId) 지원
